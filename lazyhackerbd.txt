@@ -1,0 +1,97 @@
+  Manual Bug Hunting Methodology (Built from Your Notes)
+
+  Phase 1 — Understand the Target (Day 1-2)
+
+  - Sign up and use the app as a real user — click every button with Burp proxy on
+  - Read all documentation, changelogs, API docs
+  - Detect tech stack (check response headers, page source, Wappalyzer)
+  - Answer the 6 Big Questions:
+    - How does the app pass data? (params vs endpoints)
+    - How does it refer to users? (uuid, uid, email — in cookies or API?)
+    - Does it have multi-tenancy or user roles? (admin, viewer, guest)
+    - Any unique threat model? (PII, payments, vehicles)
+    - Past security research / disclosed reports on this target?
+    - How does the app mitigate XSS, CSRF, SQLi, SSTI?
+
+  ---
+  Phase 2 — Map the Application (Day 2-3)
+
+  - Open Network tab (XHR/Fetch) — watch every request as you click features
+  - Download all JS files → find hidden endpoints and routes
+  - Use Burp JS debugger + breakpoints to trace logic
+  - Check config files: /env.json, /config.json, /appsettings.json, /environment.json
+  - Read every CSP header on every response
+  - Map all roles and build Access Control Matrix (who can do what)
+  - Understand what ID type is used: UUID, numeric, complex?
+    - If UUID → find where it leaks
+    - If numeric → IDOR test immediately
+
+  ---
+  Phase 3 — Hot Areas (Prioritize These)
+
+  - Export functionality → can I export someone else's data? deleted data? admin-only fields? does download link expire?
+   is file stored publicly?
+  - File upload → SVG XSS, shell in filename, metadata, binary header
+  - Account section → stored XSS in profile fields, custom fields → SSTI
+  - Payment/coupon/booking → race condition with Turbo Intruder (50 simultaneous requests)
+  - Password reset flow → token expiry, 6-digit brute force, Punycode email trick
+  - Login fields → SQLi (PHP/ASP targets especially)
+  - Redirect responses in Burp → change 302 → 200, remove redirect location → auth bypass
+  - Cross-subdomain cookies → register on permissive subdomain, test cookie on restricted one
+
+  ---
+  Phase 4 — Break Every Input (The "What If" Engine)
+
+  For every parameter found, mutate it:
+
+  - Negative numbers (-1, -100)
+  - Zero / null / empty
+  - Very large numbers
+  - String instead of integer
+  - Array instead of string (param[]=value)
+  - Special characters (', ", <, >, {{}})
+  - Unicode / Arabic chars / emojis
+  - URL-encoded, double-encoded, UTF-7, UTF-32
+  - Null bytes
+  - JSON blob where plain text expected
+  - Mismatch header + body (JSON body, XML Content-Type)
+  - Change request method (GET → PUT/DELETE/PATCH)
+  - Add headers: X-Forwarded-For, X-Host, X-Forwarded-Host, X-Requested-With: XMLHttpRequest
+  - Use localhost or 127.0.0.1 in host headers → SSRF
+  - If 403 → try Host Header attack or subdomain fuzzing
+
+  ---
+  Phase 5 — SQLi (PHP/ASP Targets)
+
+  - Confirm target is PHP/ASP (check headers/source)
+  - Test every endpoint that fetches from DB
+  - Don't rely on ' for error — use blind payloads first
+  - Use XOR payloads (built-in obfuscation bypasses most WAFs)
+  - Identify WAF → use matching bypass payloads
+  - Use space2comment tamper sparingly — keep payloads short
+  - Priority targets: login fields, search, filter, sort params
+
+  ---
+  Phase 6 — Auth & Logic Abuse
+
+  - Skip steps in flows → go directly to /checkout/success, /dashboard without completing prior step
+  - Sequence abuse → complete step 3 before step 1
+  - Race conditions → coupon apply, add/delete, payment confirmation (Turbo Intruder)
+  - Status code manipulation → 302 to 200 in Burp → bypass redirects
+  - Punycode email trick → ATO via password reset confusion
+  - If UUID found → decode → modify → re-encode → re-send
+  - OTP/2FA → check rate limits, token reuse, old token expiry
+
+  ---
+  Phase 7 — Chain & Escalate
+
+  - Self-XSS alone? Find CSRF to trigger it → now it's stored XSS
+  - Open redirect in OAuth flow? → token theft → ATO
+  - IDOR on read? → try write/delete on same object
+  - Low-impact bug? → find connector gadget to chain into Critical
+  - Ask: "What assumption did the developer make that I can break?"
+
+  ---
+  The 1 Rule From Your Notes
+
+  ▎ "Test workflows, not endpoints. Look for assumptions, not vulnerabilities. Follow data flow, not checklists."
